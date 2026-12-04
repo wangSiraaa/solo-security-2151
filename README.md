@@ -27,6 +27,7 @@
 ```bash
 python3 -m unittest discover -s tests -v
 python3 examples/run_story.py
+python3 examples/run_theater_story.py
 ```
 
 测试覆盖：
@@ -36,6 +37,8 @@ python3 examples/run_story.py
 3. 另一卷中先证明原始行存在，再为调查员首次写入补唯一来源记录。
 4. 页范围收窄后，同一块/同一证据不交出邻页文本；旧台账记录也不保存可泄漏的页正文。
 5. Alice/Bob 各自 COW 目录互不可见，写入不进原件。
+6. 剧团域：跨场差异表三分类、一次性试读、两种预约政策、开场回执与演后缺证审计。
+7. 老师的公开合成剧本：私有工作页撤段；单撤演员准演后版本证据不能替他开场。
 
 示例盘已生成在 `disks/`：
 
@@ -231,6 +234,41 @@ HTTP 响应中的 `disclosure.text` 是当前授权下可显示的原始正文�
 修改任何旧结论都会破坏后续 `prev_hash` / 记录哈希校验。调查员再次改名后，旧的
 `PHYSICAL_PRESENT_AT_INTAKE` 结论仍保存接盘时原始行；新事实产生新的 `WORK_WRITE` 和
 `CONCLUSION` 记录。
+
+## 剧团/舞台域（`forensic_desk.theater`）
+
+剧团叙事是同一套来源分类与授权判定在“合成旧剧本重新编排”上的应用，不新增
+证据原语，全部复用阅卷台结论与只追加台账。隐喻对应：
+
+| 剧团说法 | 阅卷台概念 |
+|---|---|
+| 已公演原词 | `PHYSICAL_PRESENT_AT_INTAKE`（接盘物理目录行） |
+| 已获准的补记/替词（不同卷代可同名） | `REPLAYED_PRESENT`（物理目录+日志确定性重放） |
+| 只留馆的未公开工作页 | `INVESTIGATOR_WORK_PRODUCT`（某调查员私有 COW 层） |
+| 另一个班更早的保密排练 | 另一卷、另一调查员的私有 COW 工作产品，未绑定本卷接盘出处 |
+| 演员准演/台侧演练资格 | 只追加的 `ACTOR_GRANT` / `ACTOR_GRANT_REVOCATION` |
+| 唯一一次现场试读 | 一次性 `READ_THROUGH` 席位，重复占用被拒 |
+| 观众合约的删节或新段 | `staged_version_with_deletions` / `substitute_new_reading` 两种政策 |
+| 开场回执、暂缓任务 | `OPENING_RECEIPT`，可凭原订单回查由谁演、用哪版/是否删段 |
+
+关键判定（见 `tests/test_theater_story.py` 与 `examples/run_theater_story.py`）：
+
+- **编校席** `EditorialDesk.build_diff_table()` 逐段向阅卷台求证，产出带卷代与
+  版权许可的跨场差异表；同名台词在不同卷代各自成行、互不覆盖。
+  `withdraw_segment()` 只追加撤回记录，旧差异表结论保留。公开练习单
+  `build_public_rehearsal_slip()` 会排除被撤段与只留馆工作页。
+- **舞台席** `StageDesk`：未绑定本卷接盘出处的外卷同名排练直接判
+  `UNBOUND_EXTERNAL_PRIVATE_REHEARSAL`；即使绑定外卷并指定其调查员身份，
+  看见的私有 COW 行仍判 `INVESTIGATOR_WORK_PRODUCT`，不能进正式台本。
+- 删节政策只接受已公演原词；替词政策要求该演员在新版本上有合格现场过台记录
+  （演练/试读的 `provenance.public_eligible` 为真）。原班只排过 G1 原词时，
+  G2 新词不能由他播。
+- 经办人必须实际占用那一次试读；演后 `audit_read_through()` 若发现试读对应
+  早前同名私有排练，只留 `EVIDENCE_GAP_PRIVATE_REHEARSAL_NOT_PUBLIC` 缺证记录，
+  原试读不自动证成可公演。
+- 老师场景：一段来源被置为原卷私有工作页时编校材料必须撤段；恢复获准出处后
+  可重新入单。单撤本场演员的 `perform_in_public` 后，即使版本证据和过台记录
+  都在，`validate_rehearsal_slip()` 与 `open_show_receipt()` 仍拒绝替他开场。
 
 ## 模拟边界
 
